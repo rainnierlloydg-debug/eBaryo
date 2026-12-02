@@ -31,5 +31,7 @@ ENV APP_ENV=production APP_DEBUG=false APP_URL=https://localhost \
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/php.ini /usr/local/etc/php/conf.d/zz-ebaryo.ini
 EXPOSE 8080
+# The app binds an unprivileged port; file capabilities are blocked by some hosts.
+RUN setcap -r /usr/local/bin/frankenphp
 USER www-data
 ENTRYPOINT ["/app/deploy/start.sh"]
