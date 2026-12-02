@@ -1,4 +1,5 @@
 import { networkFetch, connectionFeedback } from './network.js';
+import { verifyPasswordOtp } from './password-recovery.js';
 import { prepareDirectUploads } from './direct-uploads';
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -450,6 +451,7 @@ function RegistrationSubmitted({ challenge, onChallenge }) {
 }
 
 function PasswordRecovery() {
+    const verificationAttempt = useRef(null);
     const [email, setEmail] = useState('');
     const [sent, setSent] = useState(false);
     const [resetToken, setResetToken] = useState('');
@@ -493,6 +495,7 @@ function PasswordRecovery() {
         setFieldErrors(errors);
     }
     function clearFieldError(event) {
+        if (event.target.name === 'otp' || event.target.name === 'email') verificationAttempt.current = null;
         const name = event.target.name;
         setFieldErrors(current => {
             const next = { ...current };
@@ -506,6 +509,7 @@ function PasswordRecovery() {
         setBusy(true); setError(''); setFieldErrors({}); setMessage('');
         try {
             const result = await api('/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
+            verificationAttempt.current = null;
             setSent(true); setResetToken(''); setMessage(result.message); setResendAt(Date.now() + 60000);
             if (formRef.current?.elements.otp) formRef.current.elements.otp.value = '';
         } catch (e) { showError(e); }
@@ -519,7 +523,8 @@ function PasswordRecovery() {
         setBusy(true); setError(''); setFieldErrors({}); setMessage('');
         try {
             if (!resetToken) {
-                const result = await api('/verify-password-otp', { method: 'POST', body: JSON.stringify({ email, otp: form.get('otp') }) });
+                verificationAttempt.current ??= crypto.randomUUID();
+                const result = await verifyPasswordOtp(api, { email, otp: String(form.get('otp') ?? '').trim(), verification_id: verificationAttempt.current });
                 setResetToken(result.reset_token); setMessage(result.message);
             } else {
                 const result = await api('/reset-password', { method: 'POST', body: JSON.stringify({ email, reset_token: resetToken, password: form.get('password'), password_confirmation: form.get('password_confirmation') }) });

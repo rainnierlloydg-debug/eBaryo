@@ -58,6 +58,7 @@ class PasswordResetController extends Controller
             }
         }
 
+        $request->session()->forget('password_reset_verification');
         return response()->json(['message' => 'If this email is registered, a 6-digit OTP has been sent. Use it within 10 minutes to reset your password.']);
     }
 
@@ -66,6 +67,7 @@ class PasswordResetController extends Controller
         $data = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'otp' => ['required', 'string', 'regex:/^[0-9]{6}$/'],
+            'verification_id' => ['sometimes', 'required', 'uuid'],
         ], [
             'otp.required' => 'Enter the 6-digit OTP sent to your email.',
             'otp.regex' => 'OTP must contain exactly 6 digits.',
@@ -77,10 +79,24 @@ class PasswordResetController extends Controller
         }
         RateLimiter::hit($key, 600);
 
-        $resetToken = DB::transaction(function () use ($email, $data): string {
+        $previousVerification = $request->session()->get('password_reset_verification');
+        $resetToken = DB::transaction(function () use ($email, $data, $previousVerification): string {
             $user = User::whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
             $token = $user ? DB::table('password_reset_tokens')->where('email', $user->email)->lockForUpdate()->first() : null;
-            if (! $token || ! $token->created_at || Carbon::parse($token->created_at)->addMinutes(10)->lte(now()) || ! Hash::check($data['otp'], $token->token)) {
+            if (! $token || ! $token->created_at || Carbon::parse($token->created_at)->addMinutes(10)->lte(now())) {
+                throw ValidationException::withMessages(['otp' => 'Invalid or expired OTP. Request a new code and try again.']);
+            }
+            // A lost HTTP response must not strand a valid code. Only the exact
+            // attempt in the same session can recover its existing authorization.
+            if (isset($data['verification_id']) && is_array($previousVerification)
+                && ($previousVerification['email'] ?? null) === $email
+                && hash_equals($previousVerification['verification_id'] ?? '', $data['verification_id'])
+                && hash_equals($previousVerification['otp_fingerprint'] ?? '', hash('sha256', $data['otp']))
+                && is_string($previousVerification['reset_token'] ?? null)
+                && Hash::check($previousVerification['reset_token'], $token->token)) {
+                return $previousVerification['reset_token'];
+            }
+            if (! Hash::check($data['otp'], $token->token)) {
                 throw ValidationException::withMessages(['otp' => 'Invalid or expired OTP. Request a new code and try again.']);
             }
             // Consume the OTP and issue a separate, single-use password reset authorization.
@@ -89,6 +105,13 @@ class PasswordResetController extends Controller
 
             return $resetToken;
         });
+
+        if (isset($data['verification_id'])) {
+            $request->session()->put('password_reset_verification', [
+                'verification_id' => $data['verification_id'], 'email' => $email,
+                'otp_fingerprint' => hash('sha256', $data['otp']), 'reset_token' => $resetToken,
+            ]);
+        }
 
         return response()->json(['message' => 'OTP verified. You can now choose a new password.', 'reset_token' => $resetToken]);
     }
@@ -118,6 +141,7 @@ class PasswordResetController extends Controller
             }
         });
 
+        $request->session()->forget('password_reset_verification');
         return response()->json(['message' => 'Password updated. You can now log in with your new password.']);
     }
 }
