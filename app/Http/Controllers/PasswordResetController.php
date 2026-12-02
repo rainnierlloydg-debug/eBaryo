@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\PasswordResetConfirmation;
+use App\Mail\PasswordResetOtp;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -30,21 +30,25 @@ class PasswordResetController extends Controller
         $email = Str::lower(trim($data['email']));
         $key = $this->key($email).':send';
         if (RateLimiter::tooManyAttempts($key, 1)) {
-            throw ValidationException::withMessages(['email' => 'Please wait one minute before requesting another confirmation email.']);
+            throw ValidationException::withMessages(['email' => 'Please wait one minute before requesting another OTP email.']);
         }
         RateLimiter::hit($key, 60);
 
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
         if ($user) {
-            $resetToken = Str::random(64);
+            $resetToken = (string) random_int(100000, 999999);
             try {
                 DB::transaction(function () use ($user, $resetToken): void {
+                    User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                    $previous = DB::table('password_reset_tokens')->where('email', $user->email)->first();
+                    while ($previous && Hash::check($resetToken, $previous->token)) {
+                        $resetToken = (string) random_int(100000, 999999);
+                    }
                     DB::table('password_reset_tokens')->updateOrInsert(
                         ['email' => $user->email],
                         ['token' => Hash::make($resetToken), 'created_at' => now()]
                     );
-                    $url = url('/reset-password').'?'.http_build_query(['email' => $user->email, 'token' => $resetToken]);
-                    Mail::to($user->email)->send(new PasswordResetConfirmation($url));
+                    Mail::to($user->email)->send(new PasswordResetOtp($resetToken));
                 });
             } catch (\Throwable $exception) {
                 report($exception);
@@ -54,28 +58,58 @@ class PasswordResetController extends Controller
             }
         }
 
-        return response()->json(['message' => 'If this email is registered, a confirmation link has been sent. Open it to change your password within 10 minutes.']);
+        return response()->json(['message' => 'If this email is registered, a 6-digit OTP has been sent. Use it within 10 minutes to reset your password.']);
+    }
+
+    public function verify(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+            'otp' => ['required', 'string', 'regex:/^[0-9]{6}$/'],
+        ], [
+            'otp.required' => 'Enter the 6-digit OTP sent to your email.',
+            'otp.regex' => 'OTP must contain exactly 6 digits.',
+        ]);
+        $email = Str::lower(trim($data['email']));
+        $key = $this->key($email).':verify';
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw ValidationException::withMessages(['otp' => 'Too many attempts. Please wait 10 minutes before trying again.']);
+        }
+        RateLimiter::hit($key, 600);
+
+        $resetToken = DB::transaction(function () use ($email, $data): string {
+            $user = User::whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
+            $token = $user ? DB::table('password_reset_tokens')->where('email', $user->email)->lockForUpdate()->first() : null;
+            if (! $token || ! $token->created_at || Carbon::parse($token->created_at)->addMinutes(10)->lte(now()) || ! Hash::check($data['otp'], $token->token)) {
+                throw ValidationException::withMessages(['otp' => 'Invalid or expired OTP. Request a new code and try again.']);
+            }
+            // Consume the OTP and issue a separate, single-use password reset authorization.
+            $resetToken = Str::random(64);
+            DB::table('password_reset_tokens')->where('email', $user->email)->update(['token' => Hash::make($resetToken)]);
+
+            return $resetToken;
+        });
+
+        return response()->json(['message' => 'OTP verified. You can now choose a new password.', 'reset_token' => $resetToken]);
     }
 
     public function reset(Request $request)
     {
         $data = $request->validate([
             'email' => ['required', 'email', 'max:255'],
-            'token' => ['required', 'string', 'size:64', 'alpha_num:ascii'],
+            'reset_token' => ['required', 'string', 'size:64', 'alpha_num:ascii'],
             'password' => ['required', 'string', 'min:8', 'max:72', 'confirmed'],
+        ], [
+            'reset_token.required' => 'Verify your OTP before changing your password.',
+            'password.confirmed' => 'Password confirmation does not match.',
         ]);
         $email = Str::lower(trim($data['email']));
-        $key = $this->key($email).':verify';
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw ValidationException::withMessages(['token' => 'Too many attempts. Please wait 10 minutes before trying again.']);
-        }
-        RateLimiter::hit($key, 600);
 
         DB::transaction(function () use ($email, $data): void {
             $user = User::whereRaw('LOWER(email) = ?', [$email])->lockForUpdate()->first();
             $token = $user ? DB::table('password_reset_tokens')->where('email', $user->email)->lockForUpdate()->first() : null;
-            if (! $token || ! $token->created_at || Carbon::parse($token->created_at)->addMinutes(10)->lte(now()) || ! Hash::check($data['token'], $token->token)) {
-                throw ValidationException::withMessages(['token' => 'Invalid or expired confirmation link. Request a new link and try again.']);
+            if (! $token || ! $token->created_at || Carbon::parse($token->created_at)->addMinutes(10)->lte(now()) || ! Hash::check($data['reset_token'], $token->token)) {
+                throw ValidationException::withMessages(['reset_token' => 'Password reset authorization has expired or is invalid. Request a new OTP.']);
             }
             $user->forceFill(['password' => $data['password'], 'remember_token' => Str::random(60)])->save();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();

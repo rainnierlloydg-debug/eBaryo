@@ -6,11 +6,12 @@ use Illuminate\Support\Facades\Schedule;
 use App\Models\DocumentRequest;
 use App\Models\ResidentNotification;
 use App\Models\User;
-use App\Services\RequestWorkflow;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Schedule::command('uploads:prune --hours=24')->daily()->withoutOverlapping();
 
 Schedule::call(function (): void {
     $admin = User::where('role', 'admin')->first();
@@ -19,14 +20,7 @@ Schedule::call(function (): void {
     }
 
     $now = now();
-    $workflow = app(RequestWorkflow::class);
-    DocumentRequest::where('status', 'Ready for Pickup')
-        ->whereNotNull('pickup_deadline')
-        ->where('pickup_deadline', '<=', $now)
-        ->get()
-        ->each(fn (DocumentRequest $record) => $workflow->transition($record, $admin, 'Expired'));
-
-    DocumentRequest::where('status', 'Ready for Pickup')
+    DocumentRequest::where('status', 'Ready to Pickup')
         ->whereNull('pickup_reminder_at')
         ->whereBetween('pickup_deadline', [$now, $now->copy()->addDay()])
         ->get()

@@ -22,6 +22,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Symfony\Component\Mime\MimeTypes::getDefault()->registerGuesser(new \App\Services\WordMimeTypeGuesser);
+
+        if (config('mail.https_relay.url')) {
+            Mail::extend('smtp', fn (array $config) => new \App\Services\HttpsMailTransport(
+                $config, config('mail.https_relay.url'), (string) config('mail.https_relay.token'),
+            ));
+            return;
+        }
+
         $caFile = config('mail.smtp_ca_file');
         if (! $caFile || ! is_file($caFile)) {
             return;

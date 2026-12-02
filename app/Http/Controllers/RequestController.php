@@ -21,10 +21,10 @@ class RequestController extends Controller
         return response()->json([
             'total_requests' => (clone $requests)->count(),
             'unread_notifications' => $request->user()->residentNotifications()->whereNull('read_at')->count(),
-            'pending' => (clone $requests)->whereIn('status', ['Submitted', 'Under Review', 'For Correction'])->count(),
-            'approved' => (clone $requests)->where('status', 'Approved')->count(),
-            'ready_for_pickup' => (clone $requests)->where('status', 'Ready for Pickup')->count(),
-            'completed' => (clone $requests)->where('status', 'Released')->count(),
+            'pending' => (clone $requests)->whereIn('status', ['Pending'])->count(),
+            'approved' => (clone $requests)->where('status', 'Accept')->count(),
+            'ready_for_pickup' => (clone $requests)->where('status', 'Ready to Pickup')->count(),
+            'completed' => (clone $requests)->where('status', 'Paid')->count(),
             'recent_requests' => (clone $requests)->latest()->limit(5)->get(),
         ]);
     }
@@ -49,11 +49,19 @@ class RequestController extends Controller
         $template = $document->templates()->orderByDesc('id')->firstOrFail();
         if ($request->boolean('download')) {
             abort_unless($template->uploaded_path, 404);
+            if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($template->uploaded_path)) return $redirect;
             return Storage::download($template->uploaded_path, $template->name, ['Cache-Control' => 'private, no-store']);
+        }
+        if ($request->boolean('preview')) {
+            return response()->json([
+                'content' => $template->body,
+                'word_template_url' => $template->needsWordLayoutRendering()
+                    ? "/api/documents/{$document->id}/template?download=1" : null,
+            ])->header('Cache-Control', 'private, no-store');
         }
         return response($template->body)->header('Content-Type', 'text/html; charset=UTF-8')
             ->header('Cache-Control', 'private, no-store')
-            ->header('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+            ->header('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:");
     }
     public function index(Request $request)
     {
@@ -70,43 +78,79 @@ class RequestController extends Controller
             'additional_information' => ['required', 'array'],
             'additional_information.note' => ['required', 'string', 'max:1000'],
             'additional_information.*' => ['nullable', 'string', 'max:1000'],
-            'requirements' => ['prohibited'],
+            'requirements' => ['sometimes', 'array', 'max:10'],
+            'requirements.*' => ['array', 'max:5'],
+            'requirements.*.*' => ['required', 'file', 'mimes:doc,docx,jpg,jpeg,png,webp', 'extensions:doc,docx,jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
         $document = Document::query()->whereKey($data['document_id'])->where('is_active', true)->firstOrFail();
-        $record = DB::transaction(function () use ($request, $data, $document) {
-            $record = DocumentRequest::create([
-                'tracking_number' => (string) Str::uuid(),
-                'user_id' => $request->user()->id,
-                'document_id' => $document->id,
-                'document_snapshot' => array_merge($document->only(['name', 'description', 'purpose', 'fee', 'requirements']), ['template_id' => $document->templates()->orderByDesc('id')->value('id')]),
-                'resident_snapshot' => $request->user()->only(['name', 'address', 'email']),
-                'purpose' => $data['purpose'],
-                'additional_information' => $data['additional_information'] ?? [],
-                'status' => 'Submitted',
-                'fee' => $document->fee,
-                'payment_status' => 'Unpaid',
-                'submitted_at' => now(),
-            ]);
-            $format = DB::table('system_settings')->where('key', 'document_number_format')->value('value');
-            $trackingNumber = $format
-                ? strtr($format, ['{year}' => now()->format('Y'), '{id}' => str_pad((string) $record->id, 6, '0', STR_PAD_LEFT)])
-                : sprintf('BRGY-%s-%06d', now()->format('Y'), $record->id);
-            $record->update(['tracking_number' => $trackingNumber]);
+        $requirements = array_values($document->requirements ?: ['Supporting documents']);
+        $uploads = $request->file('requirements', []);
+        $fileCount = 0;
+        $totalSize = 0;
+        foreach ($uploads as $index => $files) {
+            if (! ctype_digit((string) $index) || ! array_key_exists((int) $index, $requirements)) {
+                throw ValidationException::withMessages(['requirements' => 'Choose a listed requirement for each attachment.']);
+            }
+            $fileCount += count($files);
+            foreach ($files as $file) $totalSize += $file->getSize();
+        }
+        if ($fileCount > 10 || $totalSize > 6 * 1024 * 1024) {
+            throw ValidationException::withMessages(['requirements' => 'Upload up to 10 files, with a combined size of 6 MB or less.']);
+        }
+        $storedPaths = [];
+        try {
+            $record = DB::transaction(function () use ($request, $data, $document, $uploads, $requirements, &$storedPaths) {
+                $record = DocumentRequest::create([
+                    'tracking_number' => (string) Str::uuid(),
+                    'user_id' => $request->user()->id,
+                    'document_id' => $document->id,
+                    'document_snapshot' => array_merge($document->only(['name', 'description', 'purpose', 'fee']), ['requirements' => $requirements, 'template_id' => $document->templates()->orderByDesc('id')->value('id')]),
+                    'resident_snapshot' => $request->user()->only(['name', 'address', 'email']),
+                    'purpose' => $data['purpose'],
+                    'additional_information' => $data['additional_information'] ?? [],
+                    'status' => 'Pending',
+                    'fee' => $document->fee,
+                    'payment_status' => 'Unpaid',
+                    'submitted_at' => now(),
+                ]);
+                $format = DB::table('system_settings')->where('key', 'document_number_format')->value('value');
+                $trackingNumber = $format
+                    ? strtr($format, ['{year}' => now()->format('Y'), '{id}' => str_pad((string) $record->id, 6, '0', STR_PAD_LEFT)])
+                    : sprintf('BRGY-%s-%06d', now()->format('Y'), $record->id);
+                $record->update(['tracking_number' => $trackingNumber]);
 
-            $record->timeline()->create([
-                'actor_id' => $request->user()->id,
-                'status' => 'Submitted',
-                'note' => 'Request submitted by resident.',
-            ]);
-            ResidentNotification::create([
-                'user_id' => $request->user()->id,
-                'title' => 'Request submitted',
-                'message' => "Your {$document->name} request {$record->tracking_number} has been submitted.",
-            ]);
+                foreach ($uploads as $index => $files) {
+                    foreach ($files as $file) {
+                        $path = $file->store('requirements');
+                        if (! $path) throw new \RuntimeException('Unable to store a requirement attachment.');
+                        $storedPaths[] = $path;
+                        $record->uploads()->create([
+                            'requirement_name' => count($requirements) === 1 ? $requirements[0] : 'Supporting documents',
+                            'file_path' => $path,
+                            'original_name' => $file->getClientOriginalName(),
+                            'mime_type' => $file->getMimeType(),
+                        ]);
+                    }
+                }
 
-            return $record->load(['uploads', 'timeline']);
-        });
+                $record->timeline()->create([
+                    'actor_id' => $request->user()->id,
+                    'status' => 'Pending',
+                    'note' => 'Request submitted by resident.',
+                ]);
+                ResidentNotification::create([
+                    'user_id' => $request->user()->id,
+                    'title' => 'Request submitted',
+                    'message' => "Your {$document->name} request {$record->tracking_number} has been submitted.",
+                ]);
+
+                return $record->load(['uploads', 'timeline']);
+            });
+        } catch (\Throwable $error) {
+            Storage::delete($storedPaths);
+            throw $error;
+        }
 
         return response()->json($record, 201);
     }
@@ -114,77 +158,13 @@ class RequestController extends Controller
     public function cancel(Request $request, DocumentRequest $documentRequest)
     {
         abort_unless($documentRequest->user_id === $request->user()->id, 404);
-        abort_unless($documentRequest->status === 'Under Review', 422, 'Only requests Under Review can be cancelled.');
-        $data = $request->validate([
-            'reason_type' => ['required', 'in:Submitted by mistake,No longer needed,Will submit later,Other'],
-            'custom_reason' => ['required_if:reason_type,Other', 'nullable', 'string', 'max:1000'],
-        ]);
-        $reason = $data['reason_type'] === 'Other' ? $data['custom_reason'] : $data['reason_type'];
-
-        DB::transaction(function () use ($request, $documentRequest, $reason): void {
-            $documentRequest->update(['status' => 'Cancelled', 'cancellation_reason' => $reason]);
-            $documentRequest->timeline()->create(['actor_id' => $request->user()->id, 'status' => 'Cancelled', 'note' => $reason]);
-        });
-
-        return response()->json($documentRequest->fresh());
+        abort(422, 'Request cancellation is unavailable. Please contact the barangay office.');
     }
 
     public function resubmit(Request $request, DocumentRequest $documentRequest)
     {
         abort_unless($documentRequest->user_id === $request->user()->id, 404);
-        abort_unless($documentRequest->status === 'For Correction', 422, 'This request is not awaiting corrections.');
-        $data = $request->validate([
-            'purpose' => ['sometimes', 'string', 'max:500'],
-            'additional_information' => ['sometimes', 'array'],
-            'requirements' => ['nullable', 'array'],
-            'requirements.*' => ['array'],
-            'requirements.*.*' => ['image', 'mimes:jpg,jpeg,png', 'max:8192'],
-        ]);
-        $allowedFields = $documentRequest->correction_fields ?? [];
-        if (array_key_exists('purpose', $data) && ! in_array('purpose', $allowedFields, true)) {
-            throw ValidationException::withMessages(['purpose' => 'Purpose was not requested for correction.']);
-        }
-        foreach (array_keys($data['additional_information'] ?? []) as $field) {
-            if (! in_array("additional_information.{$field}", $allowedFields, true) && ! in_array($field, $allowedFields, true)) {
-                throw ValidationException::withMessages(["additional_information.{$field}" => 'This field was not requested for correction.']);
-            }
-        }
-        $uploads = $request->file('requirements', []);
-        foreach (array_keys($uploads) as $index) {
-            $requirement = $documentRequest->document_snapshot['requirements'][$index] ?? null;
-            if (! $requirement || (! in_array($requirement, $allowedFields, true) && ! in_array("requirements.{$index}", $allowedFields, true))) {
-                throw ValidationException::withMessages(["requirements.{$index}" => 'This requirement was not requested for correction.']);
-            }
-        }
-
-        DB::transaction(function () use ($request, $documentRequest, $data, $uploads): void {
-            $updates = ['status' => 'Submitted', 'correction_fields' => null, 'correction_instruction' => null];
-            foreach (['purpose', 'additional_information'] as $field) {
-                if (array_key_exists($field, $data)) {
-                    $updates[$field] = $data[$field];
-                }
-            }
-            $documentRequest->update($updates);
-            foreach ($uploads as $index => $requirementUploads) {
-                $name = $documentRequest->document_snapshot['requirements'][$index] ?? 'Supporting document';
-                $previousUploads = $documentRequest->uploads()->where('requirement_name', $name)->get();
-                foreach ($previousUploads as $previousUpload) {
-                    Storage::delete($previousUpload->file_path);
-                }
-                $documentRequest->uploads()->where('requirement_name', $name)->delete();
-                foreach ($requirementUploads as $upload) {
-                    $documentRequest->uploads()->create([
-                        'requirement_name' => $name,
-                        'file_path' => $upload->store('requirements'),
-                        'original_name' => $upload->getClientOriginalName(),
-                        'mime_type' => $upload->getMimeType(),
-                    ]);
-                }
-            }
-            $documentRequest->timeline()->create(['actor_id' => $request->user()->id, 'status' => 'Submitted', 'note' => 'Resident resubmitted corrected information.']);
-        });
-
-        return response()->json($documentRequest->fresh()->load(['uploads', 'timeline']));
+        abort(422, 'Please submit a new request instead.');
     }
 
     public function notifications(Request $request)
@@ -212,6 +192,7 @@ class RequestController extends Controller
         $file = $notification->attachments[$index] ?? null;
         abort_unless($file && Storage::exists($file['path']), 404);
 
+        if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($file['path'])) return $redirect;
         return Storage::download($file['path'], $file['name']);
     }
 
@@ -228,7 +209,50 @@ class RequestController extends Controller
         abort_unless($upload, 404);
         $documentRequest = DocumentRequest::findOrFail($upload->document_request_id);
         abort_unless($request->user()->isAdmin() || $documentRequest->user_id === $request->user()->id, 404);
+        abort_unless(Storage::exists($upload->file_path), 404);
 
+        if ($request->boolean('preview')) {
+            if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($upload->file_path)) return $redirect;
+            $extension = strtolower(pathinfo($upload->original_name, PATHINFO_EXTENSION));
+            $copy = in_array($extension, ['doc', 'docx'], true) ? app(\App\Services\PrivateFiles::class)->localCopy($upload->file_path) : null;
+            try {
+            if (in_array($extension, ['doc', 'docx'], true)) {
+                $zip = new \ZipArchive;
+                if ($zip->open($copy['path']) === true) {
+                    $isDocx = $zip->locateName('word/document.xml') !== false;
+                    $zip->close();
+                    if ($isDocx) {
+                        return Storage::response($upload->file_path, $upload->original_name, [
+                            'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                            'Cache-Control' => 'private, no-store',
+                            'X-Content-Type-Options' => 'nosniff',
+                        ], 'inline');
+                    }
+                }
+            }
+            if ($extension === 'doc') {
+                try {
+                    $word = \PhpOffice\PhpWord\IOFactory::load($copy['path'], 'MsDoc');
+                    $html = \PhpOffice\PhpWord\IOFactory::createWriter($word, 'HTML')->getContent();
+                } catch (\Throwable $error) {
+                    abort(422, 'Unable to preview this Word file. You can download the original instead.');
+                }
+                return response($html)->header('Content-Type', 'text/html; charset=UTF-8')
+                    ->header('Cache-Control', 'private, no-store')
+                    ->header('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+                    ->header('X-Content-Type-Options', 'nosniff');
+            }
+            abort_unless(in_array($upload->mime_type, ['image/jpeg', 'image/png', 'image/webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], true), 415);
+            return Storage::response($upload->file_path, $upload->original_name, [
+                'Content-Type' => $upload->mime_type,
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "sandbox; default-src 'none'",
+            ], 'inline');
+            } finally { if ($copy && $copy['temporary']) @unlink($copy['path']); }
+        }
+
+        if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($upload->file_path)) return $redirect;
         return Storage::download($upload->file_path, $upload->original_name);
     }
 }

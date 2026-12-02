@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -69,10 +70,15 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    public function scopeVisibleForAdmin(Builder $query): Builder
+    {
+        return $query->where(fn ($builder) => $builder->where('account_status', '!=', 'pending')->orWhereNotNull('email_verified_at'));
+    }
+
     public function getProfilePhotoUrlAttribute(): ?string
     {
         return $this->profile_photo_path
-            ? '/api/profile-photo?v='.$this->updated_at?->timestamp
+            ? '/api/profile-photo?v='.substr(hash('sha256', $this->profile_photo_path), 0, 16)
             : null;
     }
 

@@ -256,3 +256,10 @@ tbody tr:hover { background: #f8faf7; }
     .shell { display: block; }
     .page-content { padding: 0; }
 }
+.transaction-reports .toolbar { align-items: flex-end; }
+.transaction-reports .toolbar .field { min-width: 130px; flex: 1; }
+.transaction-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
+.transaction-summary > div { display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid #dce6df; border-radius: 12px; background: #f6faf7; min-width: 0; }
+.transaction-summary span { color: #52665c; font-size: 13px; }
+.transaction-summary strong { color: #164f3b; font-size: 23px; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .transaction-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .transaction-reports .toolbar { align-items: stretch; } .transaction-reports .toolbar > * { width: 100%; min-width: 0; } }

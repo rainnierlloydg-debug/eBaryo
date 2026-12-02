@@ -1,5 +1,0 @@
-Options -Indexes
-DirectoryIndex index.php
-<FilesMatch "(^\.|\.(sql|md|log)$)">
-    Require all denied
-</FilesMatch>

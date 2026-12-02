@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\DocumentRequest;
+use App\Models\CashPayment;
 use App\Models\ResidentNotification;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -10,77 +11,66 @@ use Illuminate\Validation\ValidationException;
 
 class RequestWorkflow
 {
+    public const STATUSES = ['Pending', 'Accept', 'Reject', 'Cancel', 'Ready to Pickup', 'Paid'];
+
     private const TRANSITIONS = [
-        'Submitted' => ['Under Review', 'Cancelled'],
-        'Under Review' => ['Approved', 'Rejected', 'For Correction', 'Cancelled'],
-        'Approved' => ['Processing', 'Cancelled'],
-        'Processing' => ['Ready for Pickup', 'Cancelled'],
-        'Ready for Pickup' => ['Released', 'Expired'],
+        'Pending' => ['Accept', 'Reject'],
+        'Accept' => ['Cancel', 'Ready to Pickup'],
+        'Reject' => ['Pending'],
+        'Ready to Pickup' => ['Paid'],
     ];
 
     public function transition(DocumentRequest $record, User $actor, string $next, array $details = []): DocumentRequest
     {
-        if (! in_array($next, self::TRANSITIONS[$record->status] ?? [], true)) {
-            throw ValidationException::withMessages(['status' => "The request cannot move from {$record->status} to {$next}."]);
-        }
-
-        if ($next === 'Rejected' && blank($details['reason'] ?? null)) {
-            throw ValidationException::withMessages(['reason' => 'A rejection reason is required.']);
-        }
-        if ($next === 'For Correction' && (empty($details['fields']) || blank($details['instruction'] ?? null))) {
-            throw ValidationException::withMessages(['instruction' => 'Select at least one field and provide correction instructions.']);
-        }
-        if ($next === 'Cancelled' && blank($details['reason'] ?? null)) {
-            throw ValidationException::withMessages(['reason' => 'A cancellation reason is required.']);
-        }
-
         return DB::transaction(function () use ($record, $actor, $next, $details): DocumentRequest {
-            $updates = ['status' => $next];
-            if ($next === 'Rejected') {
-                $updates['rejection_reason'] = $details['reason'];
-            } elseif ($next === 'For Correction') {
-                $updates['correction_fields'] = $details['fields'];
-                $updates['correction_instruction'] = $details['instruction'];
-            } elseif ($next === 'Cancelled') {
-                $updates['cancellation_reason'] = $details['reason'];
-            } elseif ($next === 'Ready for Pickup') {
-                $updates['pickup_deadline'] = now()->addDays(3);
-            } elseif ($next === 'Released') {
-                $updates['released_at'] = now();
+            $record = DocumentRequest::whereKey($record->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($next, self::TRANSITIONS[$record->status] ?? [], true)) {
+                throw ValidationException::withMessages(['status' => "The request cannot move from {$record->status} to {$next}."]);
+            }
+            if ($next === 'Reject' && blank($details['reason'] ?? null)) {
+                throw ValidationException::withMessages(['reason' => 'A rejection reason is required.']);
+            }
+            if ($next === 'Cancel' && blank($details['reason'] ?? null)) {
+                throw ValidationException::withMessages(['reason' => 'A cancellation reason is required.']);
+            }
+            if ($next === 'Paid' && $record->payment_status !== 'Paid' && (float) $record->fee > 0
+                && (blank($details['amount_paid'] ?? null) || blank($details['paid_at'] ?? null))) {
+                throw ValidationException::withMessages(['amount_paid' => 'Enter the amount received and payment date before marking this request Paid.']);
             }
 
+            $updates = ['status' => $next];
+            if ($next === 'Reject') $updates['rejection_reason'] = $details['reason'];
+            if ($next === 'Cancel') $updates['cancellation_reason'] = $details['reason'];
+            if ($next === 'Pending') $updates['rejection_reason'] = null;
+            if ($next === 'Ready to Pickup') $updates['pickup_deadline'] = now()->addDays(3);
+            if ($next === 'Paid') {
+                if (filled($details['amount_paid'] ?? null) && $record->payment_status !== 'Paid') {
+                    CashPayment::create([
+                        'document_request_id' => $record->id, 'recorded_by' => $actor->id,
+                        'amount_paid' => $details['amount_paid'], 'paid_at' => $details['paid_at'],
+                    ]);
+                }
+                $updates['payment_status'] = 'Paid';
+            }
             $record->update($updates);
-            $note = match ($next) {
-                'Rejected' => $details['reason'],
-                'For Correction' => $details['instruction'],
-                'Cancelled' => $details['reason'],
-                default => null,
-            };
-            $record->timeline()->create(['actor_id' => $actor->id, 'status' => $next, 'note' => $note]);
-
+            $record->timeline()->create([
+                'actor_id' => $actor->id, 'status' => $next,
+                'note' => in_array($next, ['Reject', 'Cancel'], true) ? $details['reason'] : null,
+            ]);
             ResidentNotification::create([
                 'user_id' => $record->user_id,
                 'title' => "Request {$next}",
-                'message' => $this->message($record, $next, $details),
+                'message' => match ($next) {
+                    'Accept' => "Your request {$record->tracking_number} has been accepted.",
+                    'Reject' => "Your request {$record->tracking_number} was rejected: {$details['reason']}",
+                    'Cancel' => "Your request {$record->tracking_number} was cancelled: {$details['reason']}",
+                    'Ready to Pickup' => "Your document {$record->tracking_number} is ready to pick up at the Barangay Hall.",
+                    'Paid' => "Payment for your request {$record->tracking_number} has been confirmed.",
+                    default => "Your request {$record->tracking_number} is pending review.",
+                },
                 'priority' => 'normal',
             ]);
-
             return $record->fresh();
         });
-    }
-
-    private function message(DocumentRequest $record, string $status, array $details): string
-    {
-        $message = match ($status) {
-            'Approved' => "Your {$record->document_snapshot['name']} request {$record->tracking_number} has been approved.",
-            'Rejected' => "Your request {$record->tracking_number} was rejected: {$details['reason']}",
-            'For Correction' => "Your request {$record->tracking_number} needs correction: {$details['instruction']}",
-            'Ready for Pickup' => "Your document is ready for pickup at the Barangay Hall. Please claim it within 3 days.",
-            'Released' => "Your request {$record->tracking_number} has been released.",
-            'Expired' => "Your request {$record->tracking_number} expired because it was not claimed within 3 days.",
-            default => "Your request {$record->tracking_number} is now {$status}.",
-        };
-
-        return $message;
     }
 }

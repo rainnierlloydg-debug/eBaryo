@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\RegistrationRejected;
+use App\Services\RegistrationEmailVerification;
 use App\Models\CashPayment;
 use App\Models\Document;
 use App\Models\DocumentRequest;
@@ -11,6 +13,7 @@ use App\Models\User;
 use App\Services\RequestWorkflow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -22,7 +25,8 @@ class AdminController extends Controller
     {
         return response()->json([
             'total_requests' => DocumentRequest::count(),
-            'pending_registrations' => User::where('role', 'resident')->where('verification_status', 'pending')->count(),
+            'pending_registrations' => User::where('role', 'resident')->where('account_status', 'pending')
+                ->where('verification_status', 'pending')->whereNotNull('email_verified_at')->count(),
         ]);
     }
 
@@ -38,8 +42,9 @@ class AdminController extends Controller
         $records = DocumentRequest::query()->with(['resident:id,name,email', 'document:id,name'])
             ->when($request->boolean('archived'), fn ($query) => $query->whereNotNull('archived_at'), fn ($query) => $query->whereNull('archived_at'))
             ->when($request->filled('search'), function ($query) use ($request): void {
-                $term = $request->string('search')->toString();
+                $term = trim($request->string('search')->toString());
                 $query->where(fn ($builder) => $builder->where('user_id', ctype_digit($term) ? (int) $term : 0)
+                    ->orWhere('tracking_number', 'like', "%{$term}%")
                     ->orWhereHas('resident', fn ($resident) => $resident->where('name', 'like', "%{$term}%")));
             })
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
@@ -69,46 +74,28 @@ class AdminController extends Controller
 
     public function updateStatus(Request $request, DocumentRequest $documentRequest, RequestWorkflow $workflow)
     {
-        $data = $request->validate([
-            'status' => ['required', 'string', 'in:Under Review,Approved,Rejected,For Correction,Processing,Ready for Pickup,Released,Cancelled'],
-            'reason' => ['nullable', 'string', 'max:2000'],
-            'fields' => $request->input('status') === 'For Correction'
-                ? ['required', 'array', 'min:1']
-                : ['sometimes', 'nullable', 'array'],
-            'fields.*' => ['string', 'max:150'],
-            'instruction' => ['nullable', 'string', 'max:2000'],
-        ]);
-
-        return response()->json($workflow->transition($documentRequest, $request->user(), $data['status'], $data));
+        return $this->updateRequest($request, $documentRequest, $workflow);
     }
 
     public function updateRequest(Request $request, DocumentRequest $documentRequest, RequestWorkflow $workflow)
     {
         $data = $request->validate([
-            'status' => ['required_without:amount_paid', 'nullable', 'string', 'in:Under Review,Approved,Rejected,For Correction,Processing,Ready for Pickup,Released,Cancelled'],
+            'status' => ['required', 'string', Rule::in(RequestWorkflow::STATUSES)],
             'reason' => ['nullable', 'string', 'max:2000'],
-            'fields' => $request->input('status') === 'For Correction'
-                ? ['required', 'array', 'min:1']
-                : ['sometimes', 'nullable', 'array'],
-            'fields.*' => ['string', 'max:150'],
-            'instruction' => ['nullable', 'string', 'max:2000'],
             'amount_paid' => ['sometimes', 'nullable', 'numeric', 'min:0.01', 'max:99999999'],
             'paid_at' => ['required_with:amount_paid', 'nullable', 'date'],
         ]);
 
         $updated = DB::transaction(function () use ($request, $documentRequest, $workflow, $data): DocumentRequest {
+            $documentRequest = DocumentRequest::whereKey($documentRequest->id)->lockForUpdate()->firstOrFail();
+            if (filled($data['amount_paid'] ?? null) && ($data['status'] ?? $documentRequest->status) !== 'Paid') {
+                throw ValidationException::withMessages(['status' => 'Select Paid to record payment.']);
+            }
+            if (filled($data['amount_paid'] ?? null) && $documentRequest->payment_status === 'Paid') {
+                throw ValidationException::withMessages(['amount_paid' => 'Payment has already been recorded.']);
+            }
             if (filled($data['status'] ?? null)) {
                 $workflow->transition($documentRequest, $request->user(), $data['status'], $data);
-            }
-
-            if (filled($data['amount_paid'] ?? null)) {
-                CashPayment::create([
-                    'document_request_id' => $documentRequest->id,
-                    'recorded_by' => $request->user()->id,
-                    'amount_paid' => $data['amount_paid'],
-                    'paid_at' => $data['paid_at'],
-                ]);
-                $documentRequest->update(['payment_status' => 'Paid']);
             }
 
             return $documentRequest->fresh();
@@ -122,25 +109,34 @@ class AdminController extends Controller
 
     public function documentDraft(DocumentRequest $documentRequest)
     {
-        abort_unless($documentRequest->status === 'Approved', 422, 'Only approved requests can be edited.');
+        abort_unless(in_array($documentRequest->status, ['Accept', 'Ready to Pickup', 'Paid'], true), 422, 'Only accepted requests can be edited.');
         $template = $this->requestTemplate($documentRequest);
         $isWordTemplate = $template?->uploaded_path
             && strtolower(pathinfo($template->uploaded_path, PATHINFO_EXTENSION)) === 'docx';
+        $needsWordLayout = $isWordTemplate && $template->needsWordLayoutRendering();
+        $initialContent = $this->initialDocumentDraft($documentRequest);
 
         return response()->json([
-            'content' => $documentRequest->document_draft ?? $this->initialDocumentDraft($documentRequest),
+            'content' => $documentRequest->document_draft ?? $initialContent,
             'saved_at' => $documentRequest->document_draft_saved_at?->toIso8601String(),
             'word_template_url' => $isWordTemplate ? "/api/admin/requests/{$documentRequest->id}/word-template" : null,
+            'template_content' => $template ? $initialContent : null,
+            'template_word_url' => $needsWordLayout ? "/api/admin/requests/{$documentRequest->id}/word-template" : null,
+            'template_values' => $this->documentTemplateValues($documentRequest),
+            'render_word_layout' => $needsWordLayout && $documentRequest->document_draft === null,
+            'legacy_layout' => $needsWordLayout && $documentRequest->document_draft !== null
+                && ! str_contains($documentRequest->document_draft, 'id="word-template-layout"'),
         ]);
     }
 
     public function documentWordTemplate(DocumentRequest $documentRequest)
     {
-        abort_unless($documentRequest->status === 'Approved', 422, 'Only approved requests can be edited.');
+        abort_unless(in_array($documentRequest->status, ['Accept', 'Ready to Pickup', 'Paid'], true), 422, 'Only accepted requests can be edited.');
         $template = $this->requestTemplate($documentRequest);
         abort_unless($template?->uploaded_path
             && strtolower(pathinfo($template->uploaded_path, PATHINFO_EXTENSION)) === 'docx', 404);
 
+        if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($template->uploaded_path)) return $redirect;
         return response(Storage::get($template->uploaded_path))
             ->header('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
             ->header('Cache-Control', 'private, no-store');
@@ -148,9 +144,9 @@ class AdminController extends Controller
 
     public function saveDocumentDraft(Request $request, DocumentRequest $documentRequest)
     {
-        abort_unless($documentRequest->status === 'Approved', 422, 'Only approved requests can be edited.');
+        abort_unless(in_array($documentRequest->status, ['Accept', 'Ready to Pickup', 'Paid'], true), 422, 'Only accepted requests can be edited.');
         $data = $request->validate([
-            'content' => ['required', 'string', 'max:500000'],
+            'content' => ['required', 'string', 'max:5000000'],
         ]);
 
         $documentRequest->update([
@@ -163,29 +159,33 @@ class AdminController extends Controller
         ]);
     }
 
-    public function recordPayment(Request $request, DocumentRequest $documentRequest)
+    public function recordPayment(Request $request, DocumentRequest $documentRequest, RequestWorkflow $workflow)
     {
-        $data = $request->validate([
-            'amount_paid' => ['required', 'numeric', 'min:0.01', 'max:99999999'],
-            'paid_at' => ['required', 'date'],
-        ]);
+        $request->merge(['status' => 'Paid']);
+        return $this->updateRequest($request, $documentRequest, $workflow);
+    }
 
-        DB::transaction(function () use ($request, $documentRequest, $data): void {
-            CashPayment::create([
-                'document_request_id' => $documentRequest->id,
-                'recorded_by' => $request->user()->id,
-                'amount_paid' => $data['amount_paid'],
-                'paid_at' => $data['paid_at'],
+    public function releaseDocument(Request $request, DocumentRequest $documentRequest)
+    {
+        $record = DB::transaction(function () use ($request, $documentRequest): DocumentRequest {
+            $record = DocumentRequest::whereKey($documentRequest->id)->lockForUpdate()->firstOrFail();
+            abort_unless($record->status === 'Paid' && $record->payment_status === 'Paid' && ! $record->archived_at, 422, 'Confirm payment before releasing this document.');
+            if ($record->released_at) return $record;
+            $record->update(['released_at' => now()]);
+            $record->timeline()->create(['actor_id' => $request->user()->id, 'status' => $record->status, 'note' => 'Printed and signed document released at the barangay office.']);
+            ResidentNotification::create([
+                'user_id' => $record->user_id, 'title' => 'Document released',
+                'message' => "Your document {$record->tracking_number} has been released at the barangay office.",
             ]);
-            $documentRequest->update(['payment_status' => 'Paid']);
+            return $record;
         });
 
-        return response()->json(['payment_status' => 'Paid']);
+        return response()->json(['message' => 'Document release recorded.', 'released_at' => $record->released_at->toIso8601String()]);
     }
 
     public function generateDocument(DocumentRequest $documentRequest)
     {
-        abort_unless($documentRequest->status === 'Approved', 422, 'Only approved requests can be generated.');
+        abort_unless(in_array($documentRequest->status, ['Accept', 'Ready to Pickup', 'Paid'], true), 422, 'Only accepted requests can be generated.');
         $body = $documentRequest->document_draft ?? $this->initialDocumentDraft($documentRequest);
         $html = $this->printableDocumentHtml($body, $documentRequest->tracking_number);
         $path = 'generated-documents/'.$documentRequest->tracking_number.'.html';
@@ -200,7 +200,12 @@ class AdminController extends Controller
     {
         $template = $this->requestTemplate($documentRequest);
         $body = $template?->body ?: '<h1>{{document_name}}</h1><p>Document No. {{document_number}}</p><p>This certifies that {{resident_name}}, residing at {{address}}, requested this document for {{purpose}}.</p><p>Issued this {{issue_date}}.</p><p><br><br>____________________________<br>Barangay Official</p>';
-        $values = [
+        return strtr($body, $this->documentTemplateValues($documentRequest));
+    }
+
+    private function documentTemplateValues(DocumentRequest $documentRequest): array
+    {
+        return [
             '{{resident_name}}' => e($documentRequest->resident_snapshot['name'] ?? ''),
             '{{address}}' => e($documentRequest->resident_snapshot['address'] ?? ''),
             '{{document_number}}' => e($documentRequest->tracking_number),
@@ -209,8 +214,6 @@ class AdminController extends Controller
             '{{issue_date}}' => now()->format('F j, Y'),
             '{{email}}' => e($documentRequest->resident_snapshot['email'] ?? ''),
         ];
-
-        return strtr($body, $values);
     }
 
     private function sanitizeDocumentHtml(string $html): string
@@ -290,12 +293,17 @@ class AdminController extends Controller
 
     public function documents()
     {
-        return response()->json(Document::with(['requests:id,document_id', 'templates'])->orderBy('name')->get());
+        return response()->json(Document::withCount('requests')
+            ->with(['templates' => fn ($query) => $query->select('id', 'document_id', 'name', 'created_at', 'updated_at')->latest('id')->limit(1)])
+            ->orderBy('name')->get());
     }
 
     public function uploadDocumentTemplate(Request $request, Document $document)
     {
-        $request->validate(['template' => ['required', 'file', 'mimes:docx', 'extensions:docx', 'max:10240']]);
+        $request->validate([
+            'template' => ['required', 'file', 'mimes:docx', 'extensions:docx', 'max:10240'],
+            'layout_html' => ['sometimes', 'required', 'string', 'max:5000000'],
+        ]);
         $file = $request->file('template');
         $zip = new \ZipArchive;
         if ($zip->open($file->getRealPath()) !== true) {
@@ -326,10 +334,14 @@ class AdminController extends Controller
             $zip->close();
         }
         try {
-            $word = \PhpOffice\PhpWord\IOFactory::load($file->getRealPath(), 'Word2007');
-            $html = \PhpOffice\PhpWord\IOFactory::createWriter($word, 'HTML')->getContent();
+            if ($request->filled('layout_html')) {
+                $html = $request->input('layout_html');
+            } else {
+                $word = \PhpOffice\PhpWord\IOFactory::load($file->getRealPath(), 'Word2007');
+                $html = \PhpOffice\PhpWord\IOFactory::createWriter($word, 'HTML')->getContent();
+            }
             $body = $this->sanitizeDocumentHtml($html);
-            if (strlen($body) > 500000) throw new \RuntimeException('Template content is too large for the editor.');
+            if (strlen($body) > 5000000) throw new \RuntimeException('Template content is too large for the editor.');
         } catch (\Throwable $error) {
             throw ValidationException::withMessages(['template' => 'Cannot read this Word template. Use a simpler .docx file with embedded images.']);
         }
@@ -347,12 +359,27 @@ class AdminController extends Controller
     {
         $template = $document->templates()->orderByDesc('id')->first();
         abort_unless($template, 422, 'Upload a Word template before editing this document.');
-        return response()->json(['content' => $template->body, 'saved_at' => $template->updated_at?->toIso8601String()]);
+        $original = $template->needsWordLayoutRendering();
+        return response()->json([
+            'content' => $template->body,
+            'saved_at' => $template->updated_at?->toIso8601String(),
+            'word_template_url' => $original ? "/api/admin/documents/{$document->id}/word-template" : null,
+        ]);
+    }
+
+    public function templateWordFile(Document $document)
+    {
+        $template = $document->templates()->orderByDesc('id')->firstOrFail();
+        abort_unless($template->uploaded_path, 404);
+        if ($redirect = app(\App\Services\PrivateFiles::class)->redirectIfLarge($template->uploaded_path)) return $redirect;
+        return response(Storage::get($template->uploaded_path))
+            ->header('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function saveTemplateDraft(Request $request, Document $document)
     {
-        $data = $request->validate(['content' => ['required', 'string', 'max:500000']]);
+        $data = $request->validate(['content' => ['required', 'string', 'max:5000000']]);
         $template = $document->templates()->orderByDesc('id')->first();
         abort_unless($template, 422, 'Upload a Word template before editing this document.');
         // A new version keeps requests already submitted against the previous template intact.
@@ -404,7 +431,6 @@ class AdminController extends Controller
         if (array_key_exists('requirements', $data)) {
             $data['requirements'] = array_values($data['requirements'] ?? []);
         }
-        abort_if(($data['is_active'] ?? false) && ! $document->is_active, 422, 'Document activation is not part of the admin flow.');
         $document->update($data);
 
         return response()->json($document->fresh());
@@ -420,7 +446,7 @@ class AdminController extends Controller
 
     public function residents(Request $request)
     {
-        $residents = User::where('role', 'resident')
+        $residents = User::where('role', 'resident')->visibleForAdmin()
             ->where('verification_status', '!=', 'rejected')
             ->where('account_status', '!=', 'rejected')
             ->when($request->filled('verification_status'), fn ($query) => $query->where('verification_status', $request->string('verification_status')->toString()))
@@ -438,6 +464,7 @@ class AdminController extends Controller
         $side = $request->validate(['side' => ['sometimes', 'in:front,back']])['side'] ?? 'front';
         $path = $side === 'back' ? $resident->national_id_back_path : $resident->national_id_path;
         abort_unless($resident->role === 'resident' && $path, 404);
+        abort_if($resident->account_status === 'pending' && $resident->email_verified_at === null, 404);
         $mimeType = Storage::mimeType($path) ?? 'application/octet-stream';
 
         return Storage::response($path, 'national-id-'.$side, [
@@ -451,6 +478,7 @@ class AdminController extends Controller
     {
         abort_unless($resident->role === 'resident', 404);
         abort_unless($resident->verification_status === 'pending', 422, 'This registration has already been reviewed.');
+        abort_unless($resident->email_verified_at !== null, 422, 'The resident must verify their email before admin review.');
 
         $resident->update([
             'verification_status' => 'verified',
@@ -465,27 +493,39 @@ class AdminController extends Controller
         return response()->json(['message' => 'Registration approved.', 'resident' => $resident->fresh()]);
     }
 
-    public function rejectRegistration(Request $request, User $resident)
+    public function rejectRegistration(Request $request, User $resident, RegistrationEmailVerification $verification)
     {
         abort_unless($resident->role === 'resident', 404);
         abort_unless($resident->verification_status === 'pending', 422, 'This registration has already been reviewed.');
+        abort_unless($resident->email_verified_at !== null, 422, 'The resident must verify their email before admin review.');
         $data = $request->validate(['reason' => ['required', 'string', 'max:1000']]);
+        $verification->ensureMailDelivery();
 
         $files = array_filter([$resident->national_id_path, $resident->national_id_back_path, $resident->profile_photo_path]);
 
-        DB::transaction(function () use ($resident): void {
-            // Pending registrations normally have no requests. Preserve document history if one exists.
-            abort_if($resident->documentRequests()->exists(), 409, 'This account has document requests and cannot be deleted through registration review.');
-            DB::table('sessions')->where('user_id', $resident->id)->delete();
-            DB::table('password_reset_tokens')->where('email', $resident->email)->delete();
-            $resident->delete();
-        });
-
-        foreach ($files as $file) {
-            Storage::disk('local')->delete($file);
+        try {
+            DB::transaction(function () use ($resident, $data): void {
+                $resident = User::whereKey($resident->id)->lockForUpdate()->firstOrFail();
+                abort_unless($resident->verification_status === 'pending' && $resident->account_status === 'pending', 422, 'This registration has already been reviewed.');
+                // Pending registrations normally have no requests. Preserve document history if one exists.
+                abort_if($resident->documentRequests()->exists(), 409, 'This account has document requests and cannot be deleted through registration review.');
+                DB::table('sessions')->where('user_id', $resident->id)->delete();
+                DB::table('password_reset_tokens')->where('email', $resident->email)->delete();
+                $resident->delete();
+                Mail::to($resident->email)->send(new RegistrationRejected($resident->name, $data['reason']));
+            });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            report($error);
+            return response()->json(['message' => 'Rejection could not be completed or the email could not be sent. The registration is still pending. Please try again.'], 503);
         }
 
-        return response()->json(['message' => 'Registration rejected. The account has been permanently deleted.']);
+        foreach ($files as $file) {
+            Storage::disk(config('filesystems.default'))->delete($file);
+        }
+
+        return response()->json(['message' => 'Registration rejected. A rejection email with the reason has been sent, and the account has been permanently deleted.']);
     }
     public function sendNotification(Request $request)
     {
@@ -495,7 +535,8 @@ class AdminController extends Controller
             'priority' => ['required', 'in:normal,important'],
             'recipient_type' => ['required', 'in:all,individual,selected'],
             'resident_ids' => ['exclude_if:recipient_type,all', 'required', 'array', 'min:1', $request->input('recipient_type') === 'individual' ? 'size:1' : 'min:1'],
-            'resident_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where('role', 'resident')],
+            'resident_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where('role', 'resident')
+                ->where(fn ($query) => $query->where('account_status', '!=', 'pending')->orWhereNotNull('email_verified_at'))],
             'documents' => ['sometimes', 'array', 'max:5'],
             'documents.*' => ['file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
         ]);
@@ -503,7 +544,7 @@ class AdminController extends Controller
             'name' => $file->getClientOriginalName(),
             'path' => $file->store('notification-documents'),
         ])->all();
-        $recipients = User::where('role', 'resident');
+        $recipients = User::where('role', 'resident')->visibleForAdmin();
         if ($data['recipient_type'] !== 'all') {
             $recipients->whereIn('id', $data['resident_ids'] ?? []);
         }

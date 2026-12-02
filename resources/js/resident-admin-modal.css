@@ -87,3 +87,93 @@
 .document-grid .document-item.document-template-card{padding:18px;min-width:0;gap:0}.document-template-card .document-template-thumbnail{position:relative;display:block;flex:none;width:100%;height:300px;overflow:hidden;border:1px solid #e1e8e3;border-radius:10px;background:#edf2ef;cursor:pointer;padding:0}.document-thumbnail-paper{position:absolute;display:block;top:0;left:0;transform:none;background:#fff;box-shadow:0 3px 12px #1d40341a;pointer-events:none}.document-thumbnail-paper iframe{display:block;width:816px;height:1154px;max-width:none;border:0;transform-origin:top left;background:#fff;pointer-events:none}.document-thumbnail-caption{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:6px 12px;border:1px solid #dde8e0;border-radius:20px;background:#ffffffeb;color:#4a715b;font-size:10px;white-space:nowrap;box-shadow:0 2px 7px #204b3310}.document-template-thumbnail:hover{border-color:#a6c5b2}.document-template-thumbnail:focus-visible{outline:3px solid #82b49e;outline-offset:3px}.document-template-placeholder{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;height:100%;color:#8b9d91}.document-template-placeholder>.ui-icon{width:38px;height:38px;color:#a8bcb0}.document-template-placeholder>span{font-size:12px}.document-grid .document-template-card h3{font-size:17px;margin:20px 4px;line-height:1.5}.document-grid .document-template-card>.button{margin-top:auto}@media(max-width:600px){.document-template-card .document-template-thumbnail{height:320px}}
 .admin-notifications-page>.notifications-inbox{margin:6px 0 32px;padding:24px;border:1px solid #e1e8e3;border-radius:14px;background:#fff}.admin-notifications-page>.notifications-inbox .social-notifications-heading h2{font-size:19px}.admin-notifications-page>.notifications-inbox .social-note-empty{padding:28px 16px}
 @media(max-width:600px){.admin-notifications-page>.notifications-inbox{padding:18px 12px}}
+
+.field .field-error { color: #b42318; font-size: 0.85rem; line-height: 1.5; }
+.field input[aria-invalid="true"], .field textarea[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: #d92d20; }
+/* Notification details render outside the animated page so the overlay covers the viewport. */
+.notification-detail-backdrop{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:24px;background:rgba(17,44,36,.5);backdrop-filter:blur(4px)}
+.confirmation-dialog.notification-dialog{display:flex;flex-direction:column;width:min(560px,100%);max-width:560px;max-height:calc(100dvh - 48px);box-sizing:border-box;padding:0;overflow:hidden;border:1px solid #e1e8e3;border-radius:16px;background:#fff;box-shadow:0 24px 70px #0c271f35;text-align:left}
+.notification-dialog-header{display:flex;align-items:flex-start;gap:14px;padding:24px;border-bottom:1px solid #e7eee9;flex-shrink:0}
+.notification-dialog-icon{display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:12px;background:#edf5f0;color:#237251}
+.notification-dialog-header>div{flex:1;min-width:0}.notification-dialog-header .eyebrow{margin:0 0 7px;color:#71867b;font-size:10px;letter-spacing:1.3px}.notification-dialog-header h2{margin:0;font-size:20px;line-height:1.4;letter-spacing:-.3px;color:#203e35;overflow-wrap:anywhere}
+.notification-dialog-close{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border:1px solid #e1e8e3;border-radius:8px;background:#fff;color:#63786d;cursor:pointer;font-size:22px;line-height:1}.notification-dialog-close:hover{background:#f0f5f2}
+.notification-dialog-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px 24px}.notification-dialog-meta{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;color:#7a8982;font-size:12px}.notification-dialog-message{margin:0;color:#405b4e;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.notification-dialog-attachments{margin-top:24px;padding-top:18px;border-top:1px solid #e7eee9}.notification-dialog-attachments h3{margin:0 0 12px;font-size:12px;font-weight:600;color:#61796a}.notification-dialog-attachments a{display:flex;align-items:center;gap:10px;margin-top:8px;padding:12px;border:1px solid #dfe9e2;border-radius:8px;color:#256447;background:#f7faf8;font-size:13px;text-decoration:none}.notification-dialog-attachments a span{min-width:0;overflow-wrap:anywhere}.notification-dialog-attachments a svg{flex-shrink:0}.notification-dialog-attachments a:hover{background:#edf5f0}
+.notification-dialog-footer{display:flex;justify-content:flex-end;flex-shrink:0;padding:16px 24px;border-top:1px solid #e7eee9;background:#fafcfb}.notification-dialog-footer .button{min-width:96px}.notification-dialog button:focus-visible,.notification-dialog a:focus-visible{outline:3px solid #91bfa4;outline-offset:3px}
+@media(max-width:600px){.notification-detail-backdrop{padding:16px}.confirmation-dialog.notification-dialog{max-height:calc(100dvh - 32px);border-radius:14px}.notification-dialog-header{padding:20px 16px;gap:10px}.notification-dialog-header h2{font-size:18px}.notification-dialog-icon{flex-basis:34px;height:34px;border-radius:9px}.notification-dialog-content{padding:18px 16px}.notification-dialog-footer{padding:14px 16px}}
+/* Keep document popups independent of page animations and within the viewport. */
+.confirmation-backdrop{z-index:1400}
+.documents-add-backdrop{box-sizing:border-box}.documents-add-backdrop .admin-resident-header{flex-shrink:0}.documents-add-backdrop .form-stack{min-height:0;overflow-y:auto;overscroll-behavior:contain}.documents-add-backdrop .modal-panel.admin-resident-modal{overflow:hidden}
+.document-editor-backdrop{box-sizing:border-box}.document-editor-window{box-sizing:border-box;max-height:calc(100dvh - 40px);min-width:0}.document-editor-header>div:first-child{min-width:0}.document-editor-header h2{overflow-wrap:anywhere}.document-editor-toolbar{min-width:0}.document-editor-footer>div{flex-wrap:wrap}.document-editor-frame{box-sizing:border-box;max-width:100%}
+@media(max-width:720px){.document-editor-window{max-height:calc(100dvh - 16px)}.document-editor-header{gap:12px}.document-editor-footer>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.document-editor-footer .button{padding:8px;min-height:40px;font-size:12px}.document-editor-footer .button-primary{grid-column:1/-1;grid-row:1}.documents-add-backdrop .modal-panel.admin-resident-modal{max-height:calc(100dvh - 24px)}}
+/* Resident registration review: fixed header and independently scrolling details. */
+.resident-registration-backdrop{box-sizing:border-box}
+.modal-panel.admin-resident-modal.resident-registration-dialog{overflow:hidden;padding:0 !important;background:#fff}
+.resident-registration-dialog>.admin-resident-header{flex-shrink:0;padding:24px 28px 20px;margin:0;background:#fff}
+.resident-registration-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 28px 24px}
+.resident-registration-content>.registration-details{margin:22px 0 24px}
+.resident-registration-content>section>h3{font-size:16px;color:#203e35}
+.resident-registration-content .admin-resident-management{margin-bottom:0}
+.resident-registration-content .admin-resident-management h3{margin-top:0}
+.resident-registration-dialog .admin-resident-close{flex-shrink:0}
+@media(max-width:720px){.resident-registration-dialog>.admin-resident-header{padding:20px 18px 16px}.resident-registration-content{padding:0 18px 20px}.resident-registration-dialog .admin-resident-header h2{font-size:20px;line-height:1.4;overflow-wrap:anywhere}}
+.admin-request-backdrop .admin-detail{box-sizing:border-box;width:min(780px,100%);max-width:780px;max-height:calc(100dvh - 40px);overflow-y:auto;overflow-wrap:anywhere}
+.admin-request-backdrop .detail-grid>*{min-width:0}
+@media(max-width:720px){.admin-request-backdrop{padding:12px}.admin-request-backdrop .admin-detail{width:100%!important;max-height:calc(100dvh - 24px)}}
+.status-pending{background:#fff3d9;color:#8b6823}.status-accept{background:#e8f4e9;color:#317148}.status-reject{background:#faece8;color:#a34b37}.status-ready-to-pickup{background:#e4f2ee;color:#176b53}
+.admin-document-layout .catalog-actions .catalog-action-activate{background:#e8f4e9;color:#317148;border-color:#c8dfd2}
+.admin-document-layout .catalog-action:disabled{opacity:.6;cursor:wait}
+@media(max-width:520px){.admin-document-layout .catalog-row .catalog-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.template-page-preview{position:relative;box-sizing:border-box;width:100%;min-width:0;overflow:hidden;background:#edf2ef}
+.template-page-preview.is-thumbnail{height:100%;pointer-events:none}
+.template-page-preview>iframe{position:absolute;top:0;left:50%;display:block;max-width:none;margin:0;border:0;border-radius:0;transform-origin:top center;background:#fff}
+.template-preview-loading{display:grid;place-items:center;min-height:120px;font-size:12px;color:#718078}
+.resident-template-preview .template-page-preview{margin-bottom:12px;border:1px solid #dce3dc;border-radius:6px}
+.resident-template-empty{aspect-ratio:816/1056;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#fff;text-align:center;color:#647c72;overflow-wrap:anywhere}
+.resident-template-empty>.ui-icon{width:36px;height:36px}
+.resident-template-empty>strong{max-width:100%;color:#294c3f}
+.resident-template-empty>p{max-width:300px;margin:0;font-size:13px}
+.requirement-upload-section{min-width:0;padding-top:16px;border-top:1px solid #dce3dc;overflow-wrap:anywhere}
+.requirement-upload-section>h3{margin:0 0 10px;font-size:15px}.requirement-upload-section>p{font-size:12px;line-height:1.6}
+.requirement-upload-group{min-width:0;margin:14px 0}.requirement-upload-group input[type=file]{box-sizing:border-box;max-width:100%;min-width:0}
+.requirement-file-list{display:grid;gap:8px;padding:0;list-style:none}.requirement-file-list li{display:flex;align-items:center;gap:12px;justify-content:space-between;min-width:0;padding:8px;border:1px solid #e1e8e3;border-radius:6px;font-size:12px}.requirement-file-list li>span{min-width:0;overflow-wrap:anywhere}.requirement-file-list small{color:#718078}.requirement-file-list .button{flex-shrink:0;padding:6px 10px;min-height:32px}
+.upload-list .requirement-attachment-link{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2fr) auto;align-items:center;gap:12px;width:100%;padding:14px 6px;border:0;border-bottom:1px solid #dce3dc;background:transparent;color:#274f42;font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.requirement-attachment-link b{overflow-wrap:anywhere}.requirement-attachment-link>span:last-child{font-size:11px;color:#26795d}.requirement-attachment-link:hover{background:#edf5f0}.requirement-attachment-link:focus-visible{outline:2px solid #85b39f;outline-offset:2px}
+.requirement-preview-backdrop{position:fixed;inset:0;z-index:1500;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:20px;background:#102b22ad;backdrop-filter:blur(3px)}
+.requirement-preview-dialog{display:flex;flex-direction:column;box-sizing:border-box;width:min(1000px,100%);max-height:calc(100dvh - 40px);min-width:0;overflow:hidden;background:#fff;border-radius:12px;box-shadow:0 24px 60px #102b2240}
+.requirement-preview-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 22px;border-bottom:1px solid #dce3dc}.requirement-preview-header>div{min-width:0}.requirement-preview-header h2{margin:0 0 6px;font-size:18px;overflow-wrap:anywhere}.requirement-preview-header small{color:#718078}.requirement-preview-header .icon-button{color:#40594c}
+.requirement-preview-content{min-height:100px;overflow:auto;overscroll-behavior:contain;padding:16px;background:#edf2ef;text-align:center}.requirement-preview-content>img{display:block;width:auto;height:auto;max-width:100%;max-height:65dvh;margin:auto;object-fit:contain}.requirement-preview-content>p{font-size:13px;padding:20px}
+.requirement-preview-footer{display:flex;flex-shrink:0;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid #dce3dc}
+@media(max-width:600px){.requirement-preview-backdrop{padding:10px}.requirement-preview-dialog{max-height:calc(100dvh - 20px)}.requirement-preview-header{padding:14px}.requirement-preview-header h2{font-size:15px}.requirement-preview-content{padding:8px}.requirement-preview-footer{padding:12px}.requirement-preview-footer .button{padding:8px 12px}.upload-list .requirement-attachment-link{grid-template-columns:minmax(0,1fr) auto}.requirement-attachment-link>span:first-child{grid-column:1/-1}}
+.document-editor-template-notice{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;gap:14px;padding:10px 16px;border-bottom:1px solid #d9e4dd;background:#f5f9f6;color:#526b5d;font-size:12px;line-height:1.5}.document-editor-template-notice .button{flex-shrink:0;min-height:34px;padding:7px 12px;font-size:11px}
+@media(max-width:600px){.document-editor-template-notice{align-items:flex-start;flex-direction:column;gap:8px;font-size:11px}}
+.registration-otp-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.registration-otp-actions .button{min-width:0;white-space:normal}.registration-change-email{margin-top:18px;padding-top:18px;border-top:1px solid #dce3dc}.registration-verification .auth-form-wrap>p{overflow-wrap:anywhere}.registration-verification input[name=otp]{font-size:22px;letter-spacing:8px;text-align:center}
+/* Keep notification creation above the page shell, with controls always reachable. */
+.notification-compose-backdrop{box-sizing:border-box;padding:20px}
+.notification-compose-backdrop .modal-panel.notification-compose{box-sizing:border-box;display:flex;flex-direction:column;width:min(680px,100%);max-width:680px;max-height:calc(100dvh - 40px);min-height:0;padding:0!important;overflow:hidden;background:#fff}
+.notification-compose .admin-resident-header{flex-shrink:0;padding:22px 24px;margin:0;border-bottom:1px solid #e2e9e5;gap:16px}
+.notification-compose .admin-resident-header h2{margin:0;font-size:22px}
+.notification-compose .admin-resident-header .eyebrow{margin-bottom:5px}
+.notification-compose-form{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.notification-compose .notification-compose-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px 24px;scrollbar-gutter:stable}
+.notification-compose .notification-compose-body>*{min-width:0;flex-shrink:0}
+.notification-compose input,.notification-compose textarea,.notification-compose select{box-sizing:border-box;max-width:100%}
+.notification-compose .notification-list{height:220px;min-height:160px;max-height:230px;overflow-y:auto;overscroll-behavior:contain}
+.notification-compose .toggle-row{gap:12px;padding:12px;align-items:center}
+.notification-compose .toggle-row>span{min-width:0;overflow-wrap:anywhere}
+.notification-compose .toggle-row small{display:block}
+.notification-compose .toggle-row input[type=radio],.notification-compose .toggle-row input[type=checkbox]{flex-shrink:0}
+.notification-compose-footer{display:flex;flex-shrink:0;justify-content:flex-end;gap:10px;padding:16px 24px;border-top:1px solid #e2e9e5;background:#fff}
+@media(max-width:600px){.notification-compose-backdrop{padding:12px}.notification-compose-backdrop .modal-panel.notification-compose{max-height:calc(100dvh - 24px)}.notification-compose .admin-resident-header{padding:16px}.notification-compose .admin-resident-header h2{font-size:20px}.notification-compose .notification-compose-body{padding:16px}.notification-compose-footer{padding:12px 16px}.notification-compose-footer .button{padding:10px 14px;min-width:0}.notification-compose input[type=file]{font-size:12px}}
+
+.document-editor-publish-notice{flex-shrink:0;padding:10px 16px;border-bottom:1px solid #d9e4dd;background:#f5f9f6}.document-editor-publish-notice .notice{margin:0;font-size:13px}
+
+.admin-report-row{cursor:pointer}.admin-report-row:hover,.admin-report-row:focus-within{background:#e8f2ed}
+
+.admin-resident-row{cursor:pointer}.admin-resident-row:hover,.admin-resident-row:focus-within{background:#e8f2ed}
+
+.requirement-upload-section .document-requirements-list{display:grid;gap:8px;list-style:none;margin:0 0 16px;padding:0}
+.requirement-upload-section .document-requirements-list>li,.requirement-upload-single>.field>label{display:block;padding:12px 16px;border:1px solid #e6ce8c;border-left:4px solid #b78420;border-radius:8px;background:#fff7df;color:#614715;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
+
+.document-editor-footer .button:disabled{cursor:default}
+.document-editor-footer[aria-busy="true"] .button:disabled{cursor:wait}

@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DocumentRequest extends Model
 {
+    protected $attributes = ['status' => 'Pending'];
+    protected $hidden = ['document_draft'];
+
     protected $fillable = [
         'tracking_number', 'user_id', 'document_id', 'document_snapshot', 'resident_snapshot', 'purpose',
         'additional_information', 'status', 'fee', 'payment_status', 'rejection_reason', 'archived_at', 'admin_read_at',

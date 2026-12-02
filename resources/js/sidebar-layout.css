@@ -79,3 +79,12 @@
 .shell.collapsible-shell.sidebar-hidden .sidebar .side-nav a.has-unread{padding-right:18px}
 .shell.collapsible-shell.sidebar-hidden .sidebar .side-nav .nav-unread-badge{top:3px;right:4px;transform:none;min-width:18px;height:18px;font-size:9px;padding:0 4px}
 @media(max-width:720px){.shell.collapsible-shell.sidebar-hidden .sidebar .side-nav a.has-unread{padding-right:15px}}
+.topbar .topbar-profile-static{cursor:default}
+.topbar .topbar-profile-static:hover{background:transparent}
+.system-logo{display:block;width:100%;height:100%;object-fit:contain;border-radius:50%}
+.brand-mark.system-logo-holder,.civic-mark.system-logo-holder,.overview-about-mark.system-logo-holder,.auth-heading-icon.system-logo-holder{flex-shrink:0;border-radius:50%;background:transparent;overflow:hidden;box-shadow:none}
+.auth-heading-icon.system-logo-holder{width:64px;height:64px}
+.civic-emblem.system-logo-holder{border-radius:50%;background:transparent}
+.civic-emblem .system-logo{transform:rotate(8deg)}
+.sidebar .user-chip .avatar{overflow:hidden}
+.sidebar .user-chip .avatar>img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}

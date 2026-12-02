@@ -94,7 +94,7 @@ class SetupGmail extends Command
             return self::FAILURE;
         }
         $this->call('config:clear');
-        $this->info('Gmail SMTP connected and saved. Request a confirmation link on Forgot password to test inbox delivery.');
+        $this->info('Gmail SMTP connected and saved. Request an OTP on Forgot password to test inbox delivery.');
         $this->line('No test email was sent. Restart any long-running application server to load the new settings.');
 
         return self::SUCCESS;

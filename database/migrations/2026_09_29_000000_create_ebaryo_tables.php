@@ -38,7 +38,7 @@ return new class extends Migration
             $table->json('resident_snapshot');
             $table->string('purpose');
             $table->json('additional_information')->nullable();
-            $table->string('status')->default('Submitted')->index();
+            $table->string('status')->default('Pending')->index();
             $table->decimal('fee', 10, 2)->default(0);
             $table->string('payment_status')->default('Unpaid');
             $table->text('rejection_reason')->nullable();

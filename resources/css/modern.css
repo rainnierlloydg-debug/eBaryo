@@ -47,6 +47,32 @@ h1, h2, h3 { font-family: inherit; letter-spacing: -.035em; font-weight: 650; }
 .civic-orbit { position: absolute; border: 1px solid #dce9df; border-radius: 50%; }
 .orbit-one { inset: 0; background: #f8fbf8; }
 .orbit-two { inset: 30px; background: #eff6f0; border-style: dashed; }
+.landing-art .orbit-one { animation: civic-ring-beat 2.8s ease-in-out infinite; }
+.landing-art .orbit-two { animation: civic-ring-beat 2.8s ease-in-out .12s infinite; }
+.landing-art::after { content: ''; position: absolute; inset: 24%; border: 1px solid #639f7e66; border-radius: 50%; pointer-events: none; animation: civic-ripple 2.8s ease-out infinite; }
+.landing-art .civic-emblem { z-index: 1; animation: civic-logo-beat 2.8s ease-in-out infinite; }
+.landing-art .art-document,.landing-art .art-lock { z-index: 2; }
+@keyframes civic-ring-beat {
+    0%, 40%, 100% { transform: scale(1); }
+    12% { transform: scale(1.035); }
+    22% { transform: scale(1.008); }
+    30% { transform: scale(1.025); }
+}
+@keyframes civic-logo-beat {
+    0%, 40%, 100% { transform: rotate(-8deg) scale(1); }
+    12% { transform: rotate(-8deg) scale(1.04); }
+    22% { transform: rotate(-8deg) scale(1.005); }
+    30% { transform: rotate(-8deg) scale(1.025); }
+}
+@keyframes civic-ripple {
+    0%, 8% { transform: scale(1); opacity: 0; }
+    16% { opacity: .65; }
+    70%, 100% { transform: scale(2.1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .landing-art .orbit-one,.landing-art .orbit-two,.landing-art .civic-emblem,.landing-art::after { animation: none; }
+    .landing-art::after { display: none; }
+}
 .civic-emblem { width: 170px; height: 170px; display: grid; place-items: center; position: relative; background: #dcece1; border: 9px solid #f8fcf9; border-radius: 42px; transform: rotate(-8deg); box-shadow: 0 18px 35px #1e4c3420; color: #267554; }
 .civic-emblem .ui-icon { width: 90px; height: 90px; stroke-width: 1.1; transform: rotate(8deg); }
 .art-document, .art-lock { position: absolute; display: grid; place-items: center; width: 62px; height: 72px; background: white; border: 1px solid #e1ebe4; border-radius: 15px; box-shadow: 0 8px 22px #18392d0b; color: #65977a; }
@@ -138,6 +164,9 @@ input::file-selector-button { background: #edf3ef; color: #557361; font-weight: 
 .request-summary dd { margin: 0; font-size: 13px; color: #385748; }
 .request-summary .resident-flow-actions { border-top: 1px solid #edf1ee; padding-top: 24px; }
 .profile-panel { width: 100%; max-width: 840px; }
+.profile-panel .profile-intro { margin: 0 0 24px; line-height: 1.6; }
+.profile-panel .field { min-width: 0; }
+.profile-panel input[type=file] { min-width: 0; max-width: 100%; }
 .profile-panel > .form-stack { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: 28px; }
 .profile-panel .profile-picture { width: 112px; height: 112px; border-radius: 24px; grid-column: 1; grid-row: 1 / 3; border: 6px solid #f1f6f2; background: #e6efe8; }
 .profile-panel .profile-picture > .ui-icon { width: 42px; height: 42px; stroke-width: 1.3; color: #88a392; }
@@ -302,3 +331,13 @@ td { border-color: #edf1ee; }
     .shell .metric-grid.admin-metrics { gap: 12px; }
     .shell .admin-metrics .metric { padding: 20px 16px; }
 }
+
+/* Keep the eBaryo mark centered throughout registration, confirmation and login. */
+.auth-flow .auth-heading-icon.system-logo-holder { margin-inline: auto; }
+.registration-verification .auth-form-wrap > h2 { text-align: center; }
+
+.status-cancel { background: #faece8; color: #a34b37; }
+
+.resident-document-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.resident-document-header h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.resident-document-header .button { flex-shrink: 0; }

@@ -1,0 +1,46 @@
+# Configure these as server-side Vercel variables. Never add VITE_ to secrets.
+APP_NAME=eBaryo
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://your-project.vercel.app
+APP_KEY=base64:GENERATE_WITH_PHP_ARTISAN_KEY_GENERATE_SHOW
+PORT=8080
+
+# Runtime: Supabase transaction pooler; migrations: session pooler, port 5432.
+DB_CONNECTION=pgsql
+DB_URL=postgresql://postgres.PROJECT_REF:URL_ENCODED_PASSWORD@POOLER_HOST:6543/postgres
+DB_MIGRATION_URL=postgresql://postgres.PROJECT_REF:URL_ENCODED_PASSWORD@POOLER_HOST:5432/postgres
+DB_SCHEMA=ebaryo
+DB_SSLMODE=require
+SESSION_DRIVER=database
+SESSION_SECURE_COOKIE=true
+SESSION_ENCRYPT=true
+CACHE_STORE=database
+QUEUE_CONNECTION=sync
+LOG_CHANNEL=stderr
+
+FILESYSTEM_DISK=supabase
+DIRECT_UPLOADS=true
+SUPABASE_STORAGE_BUCKET=ebaryo-private
+SUPABASE_STORAGE_REGION=ap-southeast-1
+SUPABASE_S3_ENDPOINT=https://PROJECT_REF.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_ACCESS_KEY_ID=SERVER_ONLY_ACCESS_KEY
+SUPABASE_S3_SECRET_ACCESS_KEY=SERVER_ONLY_SECRET_KEY
+
+# Use real sending credentials; log/array mailers cannot verify accounts.
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtps
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=465
+MAIL_USERNAME=your-sender@gmail.com
+MAIL_PASSWORD=GMAIL_APP_PASSWORD
+MAIL_FROM_ADDRESS=your-sender@gmail.com
+MAIL_FROM_NAME=eBaryo
+
+# Initial provisioning only; no default password is deployed.
+ADMIN_NAME="Barangay Admin"
+ADMIN_EMAIL=your-admin@gmail.com
+ADMIN_PASSWORD=GENERATE_A_UNIQUE_STRONG_PASSWORD
+BARANGAY_NAME=Macatoc
+BARANGAY_ADDRESS="Macatoc, Victoria, Oriental Mindoro"
+CRON_SECRET=GENERATE_A_RANDOM_SECRET_AT_LEAST_32_CHARACTERS

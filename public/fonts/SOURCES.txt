@@ -1,0 +1,2 @@
+Font families: DM Sans and Fraunces. Downloaded from Google Fonts (fonts.googleapis.com / fonts.gstatic.com).
+License: SIL Open Font License 1.1; see the accompanying OFL files.

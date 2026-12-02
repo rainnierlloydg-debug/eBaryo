@@ -18,8 +18,38 @@
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
+    # Serve build-time gzip files even when mod_deflate is unavailable.
+    RewriteCond %{HTTP:Accept-Encoding} gzip [NC]
+    RewriteCond %{REQUEST_FILENAME}.gz -f
+    RewriteRule ^(.+\.(?:js|css))$ $1.gz [L]
+
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
+</IfModule>
+
+<IfModule mod_mime.c>
+    AddEncoding gzip .gz
+    <FilesMatch "\.js\.gz$">
+        ForceType application/javascript
+    </FilesMatch>
+    <FilesMatch "\.css\.gz$">
+        ForceType text/css
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+# Vite filenames change with their contents, so these public build assets can
+# be reused without another download. Authenticated HTML and API data stay fresh.
+<IfModule mod_headers.c>
+    <FilesMatch "-[A-Za-z0-9_-]{8,}\.(js|css|woff2)(\.gz)?$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+    <FilesMatch "\.(js|css)(\.gz)?$">
+        Header merge Vary Accept-Encoding
+    </FilesMatch>
 </IfModule>

@@ -15,6 +15,10 @@ return [
     */
 
     'default' => env('MAIL_MAILER', 'log'),
+    'https_relay' => [
+        'url' => env('MAIL_HTTPS_RELAY_URL'),
+        'token' => env('MAIL_HTTPS_RELAY_TOKEN'),
+    ],
 
     // Local Windows trust store exported for PHP installations with stale CA files.
     'smtp_ca_file' => env('MAIL_SMTP_CA_FILE', PHP_OS_FAMILY === 'Windows'
